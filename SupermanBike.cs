@@ -68,7 +68,11 @@ namespace AnimationMod
         bool lieOn, speedOn = true, grip, toggleWas, speedWas, menuWas, menuOpen;
         int menuRow;
         float offsetX = 0.00f, offsetY = 0.00f, offsetZ = 0.65f;
+        float leftArm = 0f, rightArm = 0f, elbowBend = 0f, wristAngle = 0f;
+        float gripX = 0f, gripY = 0f;
         bool cloneGravity = false;
+        int configuredVehicleModel = 0;
+        string currentVehicleSection = "Default";
         MenuPool nativeMenuPool;
         UIMenu nativeMenu;
         readonly List<UIMenuListItem> nativeItems = new List<UIMenuListItem>();
@@ -140,6 +144,8 @@ namespace AnimationMod
             if (sp && !speedWas) { speedOn = !speedOn; Notice(speedOn ? "Speed ON" : "Speed OFF"); }
             speedWas = sp;
 
+            if (onBike && v.Model.Hash != configuredVehicleModel)
+                LoadVehicleConfig(v);
             if (lieOn)
             {
                 if (!onBike || ped.IsDead || v.IsDead) StopLie();
@@ -183,15 +189,44 @@ namespace AnimationMod
 
         void LoadConfig()
         {
+            // Load global defaults; each bike gets its own section after entering it.
             try
             {
                 ScriptSettings cfg = ScriptSettings.Load(IniPath);
-                offsetX = cfg.GetValue("Pose", "X", 0.00f);
-                offsetY = cfg.GetValue("Pose", "Y", 0.00f);
-                offsetZ = cfg.GetValue("Pose", "Z", 0.65f);
-                cloneGravity = cfg.GetValue("Pose", "Gravity", false);
+                offsetX = cfg.GetValue("Default", "X", 0.00f);
+                offsetY = cfg.GetValue("Default", "Y", 0.00f);
+                offsetZ = cfg.GetValue("Default", "Z", 0.65f);
+                cloneGravity = cfg.GetValue("Default", "Gravity", false);
             }
             catch { }
+        }
+
+        string VehicleSection(Vehicle v)
+        {
+            return "Vehicle_" + v.Model.Hash.ToString("X8", CultureInfo.InvariantCulture);
+        }
+
+        void LoadVehicleConfig(Vehicle v)
+        {
+            if (v == null || !v.Exists()) return;
+            configuredVehicleModel = v.Model.Hash;
+            currentVehicleSection = VehicleSection(v);
+            try
+            {
+                ScriptSettings cfg = ScriptSettings.Load(IniPath);
+                offsetX = cfg.GetValue(currentVehicleSection, "X", 0.00f);
+                offsetY = cfg.GetValue(currentVehicleSection, "Y", 0.00f);
+                offsetZ = cfg.GetValue(currentVehicleSection, "Z", 0.65f);
+                leftArm = cfg.GetValue(currentVehicleSection, "LeftArm", 0f);
+                rightArm = cfg.GetValue(currentVehicleSection, "RightArm", 0f);
+                elbowBend = cfg.GetValue(currentVehicleSection, "ElbowBend", 0f);
+                wristAngle = cfg.GetValue(currentVehicleSection, "WristAngle", 0f);
+                gripX = cfg.GetValue(currentVehicleSection, "GripX", 0f);
+                gripY = cfg.GetValue(currentVehicleSection, "GripY", 0f);
+                cloneGravity = cfg.GetValue(currentVehicleSection, "Gravity", false);
+            }
+            catch { }
+            RefreshNativeLabels();
         }
 
         void SaveConfig()
@@ -199,12 +234,19 @@ namespace AnimationMod
             try
             {
                 ScriptSettings cfg = ScriptSettings.Load(IniPath);
-                cfg.SetValue("Pose", "X", offsetX);
-                cfg.SetValue("Pose", "Y", offsetY);
-                cfg.SetValue("Pose", "Z", offsetZ);
-                cfg.SetValue("Pose", "Gravity", cloneGravity);
+                string section = currentVehicleSection;
+                cfg.SetValue(section, "X", offsetX);
+                cfg.SetValue(section, "Y", offsetY);
+                cfg.SetValue(section, "Z", offsetZ);
+                cfg.SetValue(section, "LeftArm", leftArm);
+                cfg.SetValue(section, "RightArm", rightArm);
+                cfg.SetValue(section, "ElbowBend", elbowBend);
+                cfg.SetValue(section, "WristAngle", wristAngle);
+                cfg.SetValue(section, "GripX", gripX);
+                cfg.SetValue(section, "GripY", gripY);
+                cfg.SetValue(section, "Gravity", cloneGravity);
                 cfg.Save();
-                Notice("Đã lưu cấu hình Dyza16");
+                Notice("Đã lưu cấu hình riêng: " + section);
             }
             catch { Notice("Không lưu được SupermanBike.ini"); }
         }
@@ -220,10 +262,9 @@ namespace AnimationMod
                 nativeMenuPool.ControlDisablingEnabled = true;
                 nativeItems.Clear();
                 string[] opts = { "−", "•", "+" };
-                for (int i = 0; i < 5; i++)
+                for (int i = 0; i < 11; i++)
                 {
-                    string label = NativeLabel(i);
-                    var item = new UIMenuListItem(label, new List<dynamic>(opts), 1);
+                    var item = new UIMenuListItem(NativeLabel(i), new List<dynamic>(opts), 1);
                     nativeMenu.AddItem(item);
                     nativeItems.Add(item);
                 }
@@ -231,28 +272,15 @@ namespace AnimationMod
                 {
                     int index = nativeItems.IndexOf(item);
                     if (index < 0) return;
-                    if (index < 3)
-                    {
-                        float delta = newIndex == 0 ? -0.01f : (newIndex == 2 ? 0.01f : 0f);
-                        if (delta != 0f)
-                        {
-                            if (index == 0) offsetX = ClampOffset(offsetX + delta);
-                            else if (index == 1) offsetY = ClampOffset(offsetY + delta);
-                            else offsetZ = ClampOffset(offsetZ + delta);
-                            if (lieOn) ApplyAttach(Game.Player.Character.CurrentVehicle);
-                        }
-                    }
-                    else if (index == 3 && newIndex != 1)
-                    {
-                        cloneGravity = newIndex == 2;
-                        if (Exists(clone)) Function.Call(N_SetEntityHasGravity, clone, cloneGravity);
-                    }
+                    float delta = newIndex == 0 ? -0.01f : (newIndex == 2 ? 0.01f : 0f);
+                    if (delta != 0f) AdjustNativeValue(index, delta);
                     item.Index = 1;
+                    if (lieOn) ApplyAttach(Game.Player.Character.CurrentVehicle);
                     RefreshNativeLabels();
                 };
                 nativeMenu.OnItemSelect += (sender, item, index) =>
                 {
-                    if (index == 4) SaveConfig();
+                    if (index == 10) SaveConfig();
                     RefreshNativeLabels();
                 };
                 nativeMenu.OnMenuClose += sender => { menuOpen = false; };
@@ -264,15 +292,38 @@ namespace AnimationMod
             }
         }
 
+        void AdjustNativeValue(int index, float d)
+        {
+            switch (index)
+            {
+                case 0: offsetX = ClampOffset(offsetX + d); break;
+                case 1: offsetY = ClampOffset(offsetY + d); break;
+                case 2: offsetZ = ClampOffset(offsetZ + d); break;
+                case 3: leftArm = ClampOffset(leftArm + d); break;
+                case 4: rightArm = ClampOffset(rightArm + d); break;
+                case 5: elbowBend = ClampOffset(elbowBend + d); break;
+                case 6: wristAngle = ClampOffset(wristAngle + d); break;
+                case 7: gripX = ClampOffset(gripX + d); break;
+                case 8: gripY = ClampOffset(gripY + d); break;
+                case 9: cloneGravity = !cloneGravity; if (Exists(clone)) Function.Call(N_SetEntityHasGravity, clone, cloneGravity); break;
+            }
+        }
+
         string NativeLabel(int i)
         {
             switch (i)
             {
-                case 0: return "Lệch ngang X: " + offsetX.ToString("0.00", CultureInfo.InvariantCulture);
-                case 1: return "Trước / sau Y: " + offsetY.ToString("0.00", CultureInfo.InvariantCulture);
+                case 0: return "Vị trí X: " + offsetX.ToString("0.00", CultureInfo.InvariantCulture);
+                case 1: return "Vị trí trước/sau Y: " + offsetY.ToString("0.00", CultureInfo.InvariantCulture);
                 case 2: return "Độ cao Z: " + offsetZ.ToString("0.00", CultureInfo.InvariantCulture);
-                case 3: return "Trọng lực: " + (cloneGravity ? "BẬT" : "TẮT");
-                default: return "LƯU CẤU HÌNH";
+                case 3: return "Left Arm - Tay trái: " + leftArm.ToString("0.00", CultureInfo.InvariantCulture);
+                case 4: return "Right Arm - Tay phải: " + rightArm.ToString("0.00", CultureInfo.InvariantCulture);
+                case 5: return "Elbow Bend - Độ gập khuỷu: " + elbowBend.ToString("0.00", CultureInfo.InvariantCulture);
+                case 6: return "Wrist Angle - Góc cổ tay: " + wristAngle.ToString("0.00", CultureInfo.InvariantCulture);
+                case 7: return "Grip Position X - Tay trên ghi-đông trái/phải: " + gripX.ToString("0.00", CultureInfo.InvariantCulture);
+                case 8: return "Grip Position Y - Tay trên ghi-đông trước/sau: " + gripY.ToString("0.00", CultureInfo.InvariantCulture);
+                case 9: return "Trọng lực: " + (cloneGravity ? "BẬT" : "TẮT");
+                default: return "LƯU CẤU HÌNH XE NÀY";
             }
         }
 
