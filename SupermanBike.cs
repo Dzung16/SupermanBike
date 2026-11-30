@@ -131,7 +131,7 @@ namespace AnimationMod
             if (!Exists(clone) || v == null || !v.Exists()) return;
             // Fixed low, nearly horizontal placement; no manual offsets.
             // Lower clone close to tank and move slightly forward toward handlebars.
-            Function.Call(N_AttachEntityToEntity, clone, v.Handle, 0, 0.0f, 0.08f, 0.63f, 0.0f, 0.0f, 0.0f, false, false, false, true, 2, true);
+            Function.Call(N_AttachEntityToEntity, clone, v.Handle, 0, 0.0f, 0.00f, 0.65f, 0.0f, 0.0f, 0.0f, false, false, false, true, 2, true);
         }
 
         // Tên clip trong .ycd không đọc được từ ngoài, nên thử vài cách đặt tên.
@@ -165,8 +165,8 @@ namespace AnimationMod
             if (!Exists(clone)) { StopLie(); return; }
             Function.Call(N_SetEntityVisible, ped, false, false);
             // Keep the attached clone from accumulating gravity/velocity jitter.
-            Function.Call(N_SetEntityHasGravity, clone, false);
-            Function.Call(N_SetEntityVelocity, clone, 0.0f, 0.0f, 0.0f);
+            // Gravity is disabled once when the clone is created. Do not zero velocity every tick:
+            // the attached ped should inherit the motorcycle's movement smoothly.
 
             string[] a = Anim;
             if (activeDict == null)
