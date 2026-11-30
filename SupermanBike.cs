@@ -127,7 +127,8 @@ namespace AnimationMod
         {
             if (!Exists(clone) || v == null || !v.Exists()) return;
             // Fixed low, nearly horizontal placement; no manual offsets.
-            Function.Call(N_AttachEntityToEntity, clone, v.Handle, 0, 0.0f, 0.02f, 1.08f, 0.0f, 0.0f, 0.0f, false, false, false, true, 2, true);
+            // Lower clone close to tank and move slightly forward toward handlebars.
+            Function.Call(N_AttachEntityToEntity, clone, v.Handle, 0, 0.0f, 0.16f, 0.58f, 0.0f, 0.0f, 0.0f, false, false, false, true, 2, true);
         }
 
         // Tên clip trong .ycd không đọc được từ ngoài, nên thử vài cách đặt tên.
