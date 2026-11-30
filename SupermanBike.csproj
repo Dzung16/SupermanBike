@@ -12,7 +12,11 @@
   <ItemGroup>
     <Reference Include="System.Windows.Forms" />
     <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all" />
-    <PackageReference Include="ScriptHookVDotNet3" Version="3.0.2" ExcludeAssets="runtime" />
+    <PackageReference Include="ScriptHookVDotNet3" Version="3.0.4" ExcludeAssets="runtime" />
+    <Reference Include="NativeUI">
+      <HintPath>lib\\NativeUI.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
   </ItemGroup>
 
 </Project>

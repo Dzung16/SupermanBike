@@ -3,6 +3,8 @@ using System.Globalization;
 using System.Windows.Forms;
 using GTA;
 using GTA.Native;
+using NativeUI;
+using System.Collections.Generic;
 
 namespace AnimationMod
 {
@@ -66,6 +68,11 @@ namespace AnimationMod
         bool lieOn, speedOn = true, grip, toggleWas, speedWas, menuWas, menuOpen;
         int menuRow;
         float offsetX = 0.00f, offsetY = 0.00f, offsetZ = 0.65f;
+        bool cloneGravity = false;
+        MenuPool nativeMenuPool;
+        UIMenu nativeMenu;
+        readonly List<UIMenuListItem> nativeItems = new List<UIMenuListItem>();
+        const string IniPath = @"scripts\\SupermanBike.ini";
 
         int clone, lieSince, noticeUntil, tries, nextPlayTry;
         string activeDict;     // dict đã nạp được (null = chưa)
@@ -74,6 +81,8 @@ namespace AnimationMod
         public SupermanBike()
         {
             Interval = 0;
+            LoadConfig();
+            BuildNativeMenu();
             Tick += OnTick;
             Aborted += delegate { try { StopLie(); } catch { } };
         }
@@ -98,10 +107,26 @@ namespace AnimationMod
             toggleWas = t;
 
 
-            bool menuKey = Game.IsKeyPressed(KeyMenu);
-            if (menuKey && !menuWas) menuOpen = !menuOpen;
-            menuWas = menuKey;
-            if (menuOpen) HandleTuneMenu();
+            if (nativeMenuPool != null && nativeMenu != null)
+            {
+                try
+                {
+                    nativeMenuPool.ProcessMenus();
+                    menuOpen = nativeMenu.Visible;
+                }
+                catch
+                {
+                    try { nativeMenu.Visible = false; } catch { }
+                    nativeMenu = null; nativeMenuPool = null; nativeItems.Clear(); menuOpen = false;
+                }
+            }
+            else
+            {
+                bool menuKey = Game.IsKeyPressed(KeyMenu);
+                if (menuKey && !menuWas) menuOpen = !menuOpen;
+                menuWas = menuKey;
+                if (menuOpen) HandleTuneMenu();
+            }
 
             bool sp = Game.IsKeyPressed(KeySpeed);
             if (sp && !speedWas) { speedOn = !speedOn; Notice(speedOn ? "Speed ON" : "Speed OFF"); }
@@ -117,7 +142,7 @@ namespace AnimationMod
                 }
             }
 
-            if (menuOpen) DrawTuneMenu();
+            if (menuOpen && (nativeMenu == null || nativeMenuPool == null)) DrawTuneMenu();
             if (Game.GameTime < noticeUntil) Text(notice, 0.5f, 0.12f, 0.5f, true, true);
         }
 
@@ -132,7 +157,7 @@ namespace AnimationMod
             Function.Call(N_BlockNonTempEvents, h, true);
             Function.Call(N_SetPedCanRagdoll, h, false);
             Function.Call(N_SetEntityCollision, h, false, false);
-            Function.Call(N_SetEntityHasGravity, h, false);
+            Function.Call(N_SetEntityHasGravity, h, cloneGravity);
             Function.Call(N_SetEntityVisible, ped, false, false);
             lieOn = true; activeDict = null; lieSince = Game.GameTime;
             ApplyAttach(ped.CurrentVehicle);
@@ -142,9 +167,111 @@ namespace AnimationMod
         void ApplyAttach(Vehicle v)
         {
             if (!Exists(clone) || v == null || !v.Exists()) return;
+            Function.Call(N_SetEntityHasGravity, clone, cloneGravity);
             // Fixed low, nearly horizontal placement; no manual offsets.
             // Lower clone close to tank and move slightly forward toward handlebars.
             Function.Call(N_AttachEntityToEntity, clone, v.Handle, 0, offsetX, offsetY, offsetZ, 0.0f, 0.0f, 0.0f, false, false, false, true, 2, true);
+        }
+
+        void LoadConfig()
+        {
+            try
+            {
+                ScriptSettings cfg = ScriptSettings.Load(IniPath);
+                offsetX = cfg.GetValue("Pose", "X", 0.00f);
+                offsetY = cfg.GetValue("Pose", "Y", 0.00f);
+                offsetZ = cfg.GetValue("Pose", "Z", 0.65f);
+                cloneGravity = cfg.GetValue("Pose", "Gravity", false);
+            }
+            catch { }
+        }
+
+        void SaveConfig()
+        {
+            try
+            {
+                ScriptSettings cfg = ScriptSettings.Load(IniPath);
+                cfg.SetValue("Pose", "X", offsetX);
+                cfg.SetValue("Pose", "Y", offsetY);
+                cfg.SetValue("Pose", "Z", offsetZ);
+                cfg.SetValue("Pose", "Gravity", cloneGravity);
+                cfg.Save();
+                Notice("Đã lưu cấu hình Dyza16");
+            }
+            catch { Notice("Không lưu được SupermanBike.ini"); }
+        }
+
+        void BuildNativeMenu()
+        {
+            try
+            {
+                nativeMenuPool = new MenuPool();
+                nativeMenu = new UIMenu("SUPERMAN BIKE", "Dyza16");
+                nativeMenuPool.Add(nativeMenu);
+                nativeMenuPool.UseCursor = false;
+                nativeMenuPool.ControlDisablingEnabled = true;
+                nativeItems.Clear();
+                string[] opts = { "−", "•", "+" };
+                for (int i = 0; i < 5; i++)
+                {
+                    string label = NativeLabel(i);
+                    var item = new UIMenuListItem(label, new List<dynamic>(opts), 1);
+                    nativeMenu.AddItem(item);
+                    nativeItems.Add(item);
+                }
+                nativeMenu.OnListChange += (sender, item, newIndex) =>
+                {
+                    int index = nativeItems.IndexOf(item);
+                    if (index < 0) return;
+                    if (index < 3)
+                    {
+                        float delta = newIndex == 0 ? -0.01f : (newIndex == 2 ? 0.01f : 0f);
+                        if (delta != 0f)
+                        {
+                            if (index == 0) offsetX = ClampOffset(offsetX + delta);
+                            else if (index == 1) offsetY = ClampOffset(offsetY + delta);
+                            else offsetZ = ClampOffset(offsetZ + delta);
+                            if (lieOn) ApplyAttach(Game.Player.Character.CurrentVehicle);
+                        }
+                    }
+                    else if (index == 3 && newIndex != 1)
+                    {
+                        cloneGravity = newIndex == 2;
+                        if (Exists(clone)) Function.Call(N_SetEntityHasGravity, clone, cloneGravity);
+                    }
+                    item.Index = 1;
+                    RefreshNativeLabels();
+                };
+                nativeMenu.OnItemSelect += (sender, item, index) =>
+                {
+                    if (index == 4) SaveConfig();
+                    RefreshNativeLabels();
+                };
+                nativeMenu.OnMenuClose += sender => { menuOpen = false; };
+                nativeMenu.RefreshIndex();
+            }
+            catch
+            {
+                nativeMenu = null; nativeMenuPool = null; nativeItems.Clear();
+            }
+        }
+
+        string NativeLabel(int i)
+        {
+            switch (i)
+            {
+                case 0: return "Lệch ngang X: " + offsetX.ToString("0.00", CultureInfo.InvariantCulture);
+                case 1: return "Trước / sau Y: " + offsetY.ToString("0.00", CultureInfo.InvariantCulture);
+                case 2: return "Độ cao Z: " + offsetZ.ToString("0.00", CultureInfo.InvariantCulture);
+                case 3: return "Trọng lực: " + (cloneGravity ? "BẬT" : "TẮT");
+                default: return "LƯU CẤU HÌNH";
+            }
+        }
+
+        void RefreshNativeLabels()
+        {
+            for (int i = 0; i < nativeItems.Count; i++)
+                nativeItems[i].Text = NativeLabel(i);
         }
 
         // F7 opens the live offset tuner. D-pad: choose axis / adjust; A saves; B closes.
