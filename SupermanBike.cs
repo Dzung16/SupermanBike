@@ -13,18 +13,14 @@ namespace AnimationMod
         // ---- chỉnh ở đây ----
         const float MaxSpeedMph = 220f;     // tốc độ tối đa
         const float AccelMps2   = 40f;      // lực tăng tốc thêm khi giữ ga (m/s^2)
-        const Keys  ToggleKey   = Keys.V;   // phím bật/tắt (bàn phím)
+        static readonly Keys[] ToggleKeys = { Keys.N, Keys.J, Keys.K, Keys.V }; // bấm phím nào cũng bật/tắt
         const bool  AutoOnWithBike = false; // true = tự bật khi lên xe máy
-        const float BtnX = 0.93f, BtnY = 0.49f, BtnW = 0.055f, BtnH = 0.075f; // nút cảm ứng "SUPER"
 
         // ---- control IDs ----
         const int C_ACCEL = 71, C_BRAKE = 72, C_HANDBRAKE = 76;
-        const int CURSOR_X = 239, CURSOR_Y = 240, CURSOR_ACCEPT = 237;
 
         // ---- native hashes ----
         const Hash N_IsControlPressed = (Hash)0xF3A21BCD95725A4A;
-        const Hash N_IsDisabledControlJustPressed = (Hash)0x91AEF906BCA88877;
-        const Hash N_GetDisabledControlNormal = (Hash)0x11E65974A982637C;
         const Hash N_SetVehicleForwardSpeed = (Hash)0xAB54A438726D25D5;
         const Hash N_SetVehicleReduceGrip = (Hash)0x222FF6A823D122E2;
         const Hash N_SetPedCanBeKnockedOff = (Hash)0x7A6535691B477C48;
@@ -55,13 +51,14 @@ namespace AnimationMod
             Vehicle v = (ped != null && ped.Exists() && ped.IsSittingInVehicle()) ? ped.CurrentVehicle : null;
             bool onBike = v != null && v.Exists() && v.ClassType == VehicleClass.Motorcycles;
 
-            // --- nút cảm ứng + phím ---
-            DrawButton();
-            bool key = Game.IsKeyPressed(ToggleKey);
+            // --- phím bật/tắt ---
+            bool key = false;
+            for (int i = 0; i < ToggleKeys.Length; i++) if (Game.IsKeyPressed(ToggleKeys[i])) key = true;
             if (key && !keyWas) Toggle();
             keyWas = key;
             if (AutoOnWithBike && onBike && !on) on = true;
 
+            if (Game.GameTime < noticeUntil) Text(on ? "Superman ON" : "Superman OFF", 0.5f, 0.12f, 0.6f, true, true);
             if (!on) return;
             if (!onBike || ped.IsDead || v.IsDead) { Restore(); if (!onBike) on = on && AutoOnWithBike; return; }
 
@@ -89,9 +86,11 @@ namespace AnimationMod
             Text("Superman ON", 0.08f, 0.70f, 0.30f, false, false);
         }
 
+        int noticeUntil;
         void Toggle()
         {
             on = !on;
+            noticeUntil = Game.GameTime + 2000;
             if (!on) Restore();
         }
 
@@ -110,16 +109,6 @@ namespace AnimationMod
             }
             catch { }
             grip = false;
-        }
-
-        void DrawButton()
-        {
-            Rect(BtnX, BtnY, BtnW, BtnH, on ? 255 : 30, on ? 90 : 30, on ? 40 : 30, 150);
-            Text("SUPER", BtnX, BtnY - 0.012f, 0.26f, true, true);
-            float mx = Function.Call<float>(N_GetDisabledControlNormal, 0, CURSOR_X);
-            float my = Function.Call<float>(N_GetDisabledControlNormal, 0, CURSOR_Y);
-            bool click = Function.Call<bool>(N_IsDisabledControlJustPressed, 0, CURSOR_ACCEPT);
-            if (click && Math.Abs(mx - BtnX) <= BtnW / 2 && Math.Abs(my - BtnY) <= BtnH / 2) Toggle();
         }
 
         void Rect(float x, float y, float w, float h, int r, int g, int b, int a) { Function.Call(N_DrawRect, x, y, w, h, r, g, b, a); }
