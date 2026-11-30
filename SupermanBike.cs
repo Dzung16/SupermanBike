@@ -107,6 +107,14 @@ namespace AnimationMod
             toggleWas = t;
 
 
+            bool menuKey = Game.IsKeyPressed(KeyMenu);
+            if (menuKey && !menuWas && nativeMenu != null)
+            {
+                nativeMenu.Visible = !nativeMenu.Visible;
+                menuOpen = nativeMenu.Visible;
+            }
+            menuWas = menuKey;
+
             if (nativeMenuPool != null && nativeMenu != null)
             {
                 try
