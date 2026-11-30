@@ -1,31 +1,57 @@
 using System;
+using System.Globalization;
 using System.Windows.Forms;
 using GTA;
 using GTA.Native;
 
 namespace AnimationMod
 {
-    // Superman speed + drift cho xe máy (giống clip TikTok: "Superman ON", 200+ mph, DRIFT).
-    // Độc lập với Animation.cs: bỏ cùng thư mục source, build chung ra Animation.dll.
-    // CHƯA TEST trên Five Star Port. Native dùng hash thô giống Animation.cs.
+    // Nằm kiểu Superman bay trên xe máy + chạy nhanh + drift. Một file, độc lập.
+    // Thử animation bay của Superman trước; nếu game không nạp được thì tự chuyển sang anim nằm có sẵn.
+    // Phím:  N = bật/tắt
+    //        V = đổi animation kế tiếp (hiện tên trên màn hình)
+    //        J / K = hạ / nâng người (giữ để chỉnh)
+    //        B = bật/tắt tăng tốc
+    //        (nếu bind thêm được) H / Y = lùi / tiến,  I / U = ngửa / chúi
+    // CHƯA TEST.
     public class SupermanBike : Script
     {
-        // ---- chỉnh ở đây ----
-        const float MaxSpeedMph = 220f;     // tốc độ tối đa
-        const float AccelMps2   = 40f;      // lực tăng tốc thêm khi giữ ga (m/s^2)
-        static readonly Keys[] ToggleKeys = { Keys.N, Keys.J, Keys.K, Keys.V }; // bấm phím nào cũng bật/tắt
-        const bool  AutoOnWithBike = false; // true = tự bật khi lên xe máy
+        const Keys KeyToggle = Keys.N, KeyDown = Keys.J, KeyUp = Keys.K, KeyNext = Keys.V, KeySpeed = Keys.B;
+        const Keys KeyBack = Keys.H, KeyFwd = Keys.Y, KeyPitchDn = Keys.I, KeyPitchUp = Keys.U;
 
-        // ---- control IDs ----
+        // { dict, clip, nhãn }.  Dict của gói Superman = tên file .ycd bỏ đuôi; clip = bỏ "export@".
+        static readonly string[][] Anims = new string[][]
+        {
+            new[] { "export@nib@super@basicflight_fast_ww",         "nib@super@basicflight_fast_ww",         "fly fast ww" },
+            new[] { "export@nib@super@basicflight_fast_sentry",     "nib@super@basicflight_fast_sentry",     "fly fast sentry" },
+            new[] { "export@nib@super@basicflight_faster_sentry",   "nib@super@basicflight_faster_sentry",   "fly faster sentry" },
+            new[] { "export@nib@super@basicflight_hyper_up_sentry", "nib@super@basicflight_hyper_up_sentry", "fly hyper up" },
+            new[] { "amb@world_human_sunbathe@male@front@base",     "base",                                  "game: sunbathe" },
+        };
+
+        const int LoadTimeoutMs = 3000;
+        const float MaxSpeedMph = 220f;
+        const float AccelMps2 = 40f;
         const int C_ACCEL = 71, C_BRAKE = 72, C_HANDBRAKE = 76;
 
-        // ---- native hashes ----
+        const Hash N_RequestAnimDict = (Hash)0xD3BD40951412FEF6;
+        const Hash N_HasAnimDictLoaded = (Hash)0xD031A9162D01088C;
+        const Hash N_RemoveAnimDict = (Hash)0xF66A602F829E2A06;
+        const Hash N_TaskPlayAnim = (Hash)0xEA47FE3719165B94;
+        const Hash N_StopAnimTask = (Hash)0x97FF36A1D40EA00A;
+        const Hash N_IsEntityPlayingAnim = (Hash)0x1F0B79228E461EC9;
+        const Hash N_DoesEntityExist = (Hash)0x7239B21A38F536BA;
+        const Hash N_ClonePed = (Hash)0xEF29A16337FACADB;
+        const Hash N_SetEntityVisible = (Hash)0xEA1C610A04DB6BBB;
+        const Hash N_AttachEntityToEntity = (Hash)0x6B9BBD38AB0796DF;
+        const Hash N_SetEntityCollision = (Hash)0x1A9205C1B9EE827F;
+        const Hash N_SetEntityInvincible = (Hash)0x3882114BDE571AD4;
+        const Hash N_BlockNonTempEvents = (Hash)0x9F8AA94D6D97DBF4;
+        const Hash N_SetPedCanRagdoll = (Hash)0xB128377056A54E2A;
         const Hash N_IsControlPressed = (Hash)0xF3A21BCD95725A4A;
         const Hash N_SetVehicleForwardSpeed = (Hash)0xAB54A438726D25D5;
         const Hash N_SetVehicleReduceGrip = (Hash)0x222FF6A823D122E2;
         const Hash N_SetPedCanBeKnockedOff = (Hash)0x7A6535691B477C48;
-        const Hash N_SetPedCanRagdoll = (Hash)0xB128377056A54E2A;
-        const Hash N_DrawRect = (Hash)0x3A618A217E5154F0;
         const Hash N_BeginText = (Hash)0x25FBB336DF1804CB;
         const Hash N_AddTextString = (Hash)0x6C188BE134E074AA;
         const Hash N_EndText = (Hash)0xCD015E5BB0D96A57;
@@ -34,16 +60,26 @@ namespace AnimationMod
         const Hash N_SetTextColour = (Hash)0xBE6B23FFA53FB442;
         const Hash N_SetTextCentre = (Hash)0xC02F4DBFB51D988B;
 
-        bool on, keyWas, grip;
+        // chỉnh riêng cho từng anim: x, y, z, pitch, roll, yaw
+        readonly float[][] tune;
+
+        bool lieOn, speedOn = true, grip, toggleWas, nextWas, speedWas;
+        int clone, lieSince, noticeUntil, nextRepeat, animIdx;
+        string activeDict;     // dict đã nạp được (null = chưa)
+        string notice = "";
 
         public SupermanBike()
         {
+            tune = new float[Anims.Length][];
+            for (int i = 0; i < tune.Length; i++) tune[i] = new float[] { 0f, -0.05f, 1.15f, 0f, 0f, 0f };
             Interval = 0;
             Tick += OnTick;
-            Aborted += delegate { try { Restore(); } catch { } };
+            Aborted += delegate { try { StopLie(); } catch { } };
         }
 
+        bool Exists(int h) { return h != 0 && Function.Call<bool>(N_DoesEntityExist, h); }
         bool Held(int c) { return Function.Call<bool>(N_IsControlPressed, 0, c); }
+        void Notice(string s) { notice = s; noticeUntil = Game.GameTime + 2500; }
 
         void OnTick(object sender, EventArgs e)
         {
@@ -51,56 +87,161 @@ namespace AnimationMod
             Vehicle v = (ped != null && ped.Exists() && ped.IsSittingInVehicle()) ? ped.CurrentVehicle : null;
             bool onBike = v != null && v.Exists() && v.ClassType == VehicleClass.Motorcycles;
 
-            // --- phím bật/tắt ---
-            bool key = false;
-            for (int i = 0; i < ToggleKeys.Length; i++) if (Game.IsKeyPressed(ToggleKeys[i])) key = true;
-            if (key && !keyWas) Toggle();
-            keyWas = key;
-            if (AutoOnWithBike && onBike && !on) on = true;
+            bool t = Game.IsKeyPressed(KeyToggle);
+            if (t && !toggleWas)
+            {
+                if (lieOn) { StopLie(); Notice("Lie OFF"); }
+                else if (onBike) StartLie(ped);
+                else Notice("Len xe may truoc");
+            }
+            toggleWas = t;
 
-            if (Game.GameTime < noticeUntil) Text(on ? "Superman ON" : "Superman OFF", 0.5f, 0.12f, 0.6f, true, true);
-            if (!on) return;
-            if (!onBike || ped.IsDead || v.IsDead) { Restore(); if (!onBike) on = on && AutoOnWithBike; return; }
+            bool nx = Game.IsKeyPressed(KeyNext);
+            if (nx && !nextWas && lieOn) SwitchAnim((animIdx + 1) % Anims.Length);
+            nextWas = nx;
 
-            // --- không bị văng / ngã ragdoll ---
-            Function.Call(N_SetPedCanBeKnockedOff, ped, 1);
-            Function.Call(N_SetPedCanRagdoll, ped, false);
+            bool sp = Game.IsKeyPressed(KeySpeed);
+            if (sp && !speedWas) { speedOn = !speedOn; Notice(speedOn ? "Speed ON" : "Speed OFF"); }
+            speedWas = sp;
 
-            float dt = Game.LastFrameTime;
-            float maxMps = MaxSpeedMph / 2.23694f;
-            float spd = v.Speed;
-            bool gas = Held(C_ACCEL), brake = Held(C_BRAKE), hand = Held(C_HANDBRAKE);
+            if (lieOn)
+            {
+                if (!onBike || ped.IsDead || v.IsDead) StopLie();
+                else
+                {
+                    TuneKeys(v);
+                    MaintainLie(ped);
+                    RideBoost(ped, v);
+                }
+            }
 
-            // --- tăng tốc kiểu Superman: giữ ga là đẩy thêm tốc độ ---
-            if (gas && !brake && !hand && spd < maxMps && v.IsOnAllWheels)
-                Function.Call(N_SetVehicleForwardSpeed, v, Math.Min(maxMps, spd + AccelMps2 * dt));
-
-            // --- drift: giữ phanh tay thì giảm độ bám đường ---
-            bool wantGrip = hand && spd > 8f;
-            if (wantGrip != grip) { Function.Call(N_SetVehicleReduceGrip, v, wantGrip); grip = wantGrip; }
-
-            // --- HUD ---
-            int mph = (int)(v.Speed * 2.23694f);
-            Rect(0.86f, 0.90f, 0.15f, 0.07f, 0, 0, 0, 150);
-            Text((grip ? "DRIFT  " : "") + mph + " mph", 0.86f, 0.885f, 0.55f, true, true);
-            Text("Superman ON", 0.08f, 0.70f, 0.30f, false, false);
+            if (Game.GameTime < noticeUntil) Text(notice, 0.5f, 0.12f, 0.5f, true, true);
         }
 
-        int noticeUntil;
-        void Toggle()
+        // ---------- chỉnh tư thế ----------
+        void TuneKeys(Vehicle v)
         {
-            on = !on;
-            noticeUntil = Game.GameTime + 2000;
-            if (!on) Restore();
+            if (Game.GameTime < nextRepeat) return;
+            float dz = 0f, dy = 0f, dp = 0f;
+            if (Game.IsKeyPressed(KeyDown)) dz -= 0.02f;
+            if (Game.IsKeyPressed(KeyUp)) dz += 0.02f;
+            if (Game.IsKeyPressed(KeyBack)) dy -= 0.02f;
+            if (Game.IsKeyPressed(KeyFwd)) dy += 0.02f;
+            if (Game.IsKeyPressed(KeyPitchDn)) dp -= 2f;
+            if (Game.IsKeyPressed(KeyPitchUp)) dp += 2f;
+            if (dz == 0f && dy == 0f && dp == 0f) return;
+            float[] t = tune[animIdx];
+            t[2] += dz; t[1] += dy; t[3] += dp;
+            nextRepeat = Game.GameTime + 100;
+            ApplyAttach(v);
+            Notice(Anims[animIdx][2] + "  z " + t[2].ToString("0.00", CultureInfo.InvariantCulture)
+                 + "  y " + t[1].ToString("0.00", CultureInfo.InvariantCulture)
+                 + "  pitch " + ((int)t[3]));
         }
 
-        void Restore()
+        // ---------- tư thế (clone gắn vào xe) ----------
+        void StartLie(Ped ped)
         {
+            int h = 0;
+            try { h = Function.Call<int>(N_ClonePed, ped, 0.0f, false, false); } catch { }
+            if (!Exists(h)) { Notice("Clone failed"); return; }
+            clone = h;
+            Function.Call(N_SetEntityInvincible, h, true);
+            Function.Call(N_BlockNonTempEvents, h, true);
+            Function.Call(N_SetPedCanRagdoll, h, false);
+            Function.Call(N_SetEntityCollision, h, false, false);
+            Function.Call(N_SetEntityVisible, ped, false, false);
+            lieOn = true; activeDict = null; lieSince = Game.GameTime;
+            ApplyAttach(ped.CurrentVehicle);
+            Notice("Lie ON: " + Anims[animIdx][2]);
+        }
+
+        void ApplyAttach(Vehicle v)
+        {
+            if (!Exists(clone) || v == null || !v.Exists()) return;
+            float[] t = tune[animIdx];
+            // rotation order: x = pitch, y = roll, z = yaw
+            Function.Call(N_AttachEntityToEntity, clone, v.Handle, 0, t[0], t[1], t[2], t[3], t[4], t[5], false, false, false, true, 2, true);
+        }
+
+        void ReleaseAnim()
+        {
+            if (activeDict != null)
+            {
+                if (Exists(clone)) Function.Call(N_StopAnimTask, clone, activeDict, Anims[animIdx][1], 2.0f);
+                Function.Call(N_RemoveAnimDict, activeDict);
+                activeDict = null;
+            }
+        }
+
+        void SwitchAnim(int idx)
+        {
+            ReleaseAnim();
+            animIdx = idx;
+            lieSince = Game.GameTime;
+            ApplyAttach(Game.Player.Character.CurrentVehicle);
+            Notice("Anim: " + Anims[animIdx][2]);
+        }
+
+        void MaintainLie(Ped ped)
+        {
+            if (!Exists(clone)) { StopLie(); return; }
+            Function.Call(N_SetEntityVisible, ped, false, false);
+
+            string[] a = Anims[animIdx];
+            if (activeDict == null)
+            {
+                string d1 = a[0];
+                string d2 = d1.StartsWith("export@", StringComparison.OrdinalIgnoreCase) ? d1.Substring(7) : null;
+                Function.Call(N_RequestAnimDict, d1);
+                if (Function.Call<bool>(N_HasAnimDictLoaded, d1)) activeDict = d1;
+                else if (d2 != null)
+                {
+                    Function.Call(N_RequestAnimDict, d2);
+                    if (Function.Call<bool>(N_HasAnimDictLoaded, d2)) activeDict = d2;
+                }
+                if (activeDict == null)
+                {
+                    if (Game.GameTime - lieSince > LoadTimeoutMs)
+                    {
+                        // không nạp được -> thử cái kế tiếp (cuối danh sách là anim có sẵn của game)
+                        string failed = a[2];
+                        int next = (animIdx + 1) % Anims.Length;
+                        animIdx = next;
+                        lieSince = Game.GameTime;
+                        ApplyAttach(Game.Player.Character.CurrentVehicle);
+                        Notice("Khong nap duoc " + failed + " -> " + Anims[animIdx][2]);
+                    }
+                    return;
+                }
+            }
+            if (!Function.Call<bool>(N_IsEntityPlayingAnim, clone, activeDict, a[1], 3))
+                Function.Call(N_TaskPlayAnim, clone, activeDict, a[1], 8.0f, -8.0f, -1, 1, 0.0f, false, false, false);
+        }
+
+        void StopLie()
+        {
+            ReleaseAnim();
+            if (clone != 0)
+            {
+                try
+                {
+                    if (Exists(clone))
+                    {
+                        Function.Call(N_SetEntityVisible, clone, false, false);
+                        Entity ce = Entity.FromHandle(clone);
+                        if (ce != null) ce.Delete();
+                    }
+                }
+                catch { }
+                clone = 0;
+            }
             try
             {
                 Ped p = Game.Player.Character;
                 if (p != null && p.Exists())
                 {
+                    Function.Call(N_SetEntityVisible, p, true, false);
                     Function.Call(N_SetPedCanBeKnockedOff, p, 0);
                     Function.Call(N_SetPedCanRagdoll, p, true);
                     if (p.CurrentVehicle != null && p.CurrentVehicle.Exists())
@@ -109,9 +250,27 @@ namespace AnimationMod
             }
             catch { }
             grip = false;
+            lieOn = false;
         }
 
-        void Rect(float x, float y, float w, float h, int r, int g, int b, int a) { Function.Call(N_DrawRect, x, y, w, h, r, g, b, a); }
+        // ---------- tăng tốc + drift ----------
+        void RideBoost(Ped ped, Vehicle v)
+        {
+            Function.Call(N_SetPedCanBeKnockedOff, ped, 1);
+            Function.Call(N_SetPedCanRagdoll, ped, false);
+            if (!speedOn) return;
+
+            float dt = Game.LastFrameTime;
+            float maxMps = MaxSpeedMph / 2.23694f;
+            float spd = v.Speed;
+            bool gas = Held(C_ACCEL), brake = Held(C_BRAKE), hand = Held(C_HANDBRAKE);
+
+            if (gas && !brake && !hand && spd < maxMps && v.IsOnAllWheels)
+                Function.Call(N_SetVehicleForwardSpeed, v, Math.Min(maxMps, spd + AccelMps2 * dt));
+
+            bool wantGrip = hand && spd > 8f;
+            if (wantGrip != grip) { Function.Call(N_SetVehicleReduceGrip, v, wantGrip); grip = wantGrip; }
+        }
 
         void Text(string s, float x, float y, float scale, bool centre, bool bold)
         {
