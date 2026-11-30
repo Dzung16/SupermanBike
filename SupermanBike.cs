@@ -22,11 +22,19 @@ namespace AnimationMod
         // { dict, clip, nhãn }.  Dict của gói Superman = tên file .ycd bỏ đuôi; clip = bỏ "export@".
         static readonly string[][] Anims = new string[][]
         {
-            new[] { "export@nib@super@basicflight_fast_ww",         "nib@super@basicflight_fast_ww",         "fly fast ww" },
-            new[] { "export@nib@super@basicflight_fast_sentry",     "nib@super@basicflight_fast_sentry",     "fly fast sentry" },
-            new[] { "export@nib@super@basicflight_faster_sentry",   "nib@super@basicflight_faster_sentry",   "fly faster sentry" },
-            new[] { "export@nib@super@basicflight_hyper_up_sentry", "nib@super@basicflight_hyper_up_sentry", "fly hyper up" },
-            new[] { "amb@world_human_sunbathe@male@front@base",     "base",                                  "game: sunbathe" },
+            new[] { "export@nib@super@basicflight_fast_superpose1",         "nib@super@basicflight_fast_superpose1",         "superpose 1" },
+            new[] { "export@nib@super@basicflight_fast_superpose2",         "nib@super@basicflight_fast_superpose2",         "superpose 2" },
+            new[] { "export@nib@super@basicflight_fast_superpose3",         "nib@super@basicflight_fast_superpose3",         "superpose 3" },
+            new[] { "export@nib@super@basicflight_fast_superpose4",         "nib@super@basicflight_fast_superpose4",         "superpose 4" },
+            new[] { "export@nib@super@basicflight_hyper_up_superpose1",     "nib@super@basicflight_hyper_up_superpose1",     "hyper up 1" },
+            new[] { "export@nib@super@basicflight_hyper_up_superpose2",     "nib@super@basicflight_hyper_up_superpose2",     "hyper up 2" },
+            new[] { "export@nib@super@basicflight_idle_superpose",          "nib@super@basicflight_idle_superpose",          "idle 1" },
+            new[] { "export@nib@super@basicflight_idle_superpose2",         "nib@super@basicflight_idle_superpose2",         "idle 2" },
+            new[] { "export@nib@super@basicflight_idle_arms_superpose",     "nib@super@basicflight_idle_arms_superpose",     "idle arms 1" },
+            new[] { "export@nib@super@basicflight_idle_arms_superpose2",    "nib@super@basicflight_idle_arms_superpose2",    "idle arms 2" },
+            new[] { "export@nib@super@basicflight_fast_botharmsback_down",  "nib@super@basicflight_fast_botharmsback_down",  "arms back down" },
+            new[] { "export@nib@super@basicflight_fast_handsonback",        "nib@super@basicflight_fast_handsonback",        "hands on back" },
+            new[] { "amb@world_human_sunbathe@male@front@base",             "base",                                          "game: sunbathe" },
         };
 
         const int LoadTimeoutMs = 3000;
@@ -64,7 +72,7 @@ namespace AnimationMod
         readonly float[][] tune;
 
         bool lieOn, speedOn = true, grip, toggleWas, nextWas, speedWas;
-        int clone, lieSince, noticeUntil, nextRepeat, animIdx;
+        int clone, lieSince, noticeUntil, nextRepeat, animIdx, tries, nextPlayTry;
         string activeDict;     // dict đã nạp được (null = chưa)
         string notice = "";
 
@@ -164,11 +172,28 @@ namespace AnimationMod
             Function.Call(N_AttachEntityToEntity, clone, v.Handle, 0, t[0], t[1], t[2], t[3], t[4], t[5], false, false, false, true, 2, true);
         }
 
+        // Tên clip trong .ycd không đọc được từ ngoài, nên thử vài cách đặt tên.
+        static string[] Clips(string[] a)
+        {
+            if (!a[0].StartsWith("export@", StringComparison.OrdinalIgnoreCase)) return new[] { a[1] };
+            string bare = a[1].StartsWith("nib@super@") ? a[1].Substring(10) : a[1];
+            return new[] { a[1], "export@" + a[1], bare };
+        }
+
+        void FallbackToGame(string why)
+        {
+            ReleaseAnim();
+            animIdx = Anims.Length - 1;
+            lieSince = Game.GameTime; tries = 0;
+            ApplyAttach(Game.Player.Character.CurrentVehicle);
+            Notice(why + " -> anim game");
+        }
+
         void ReleaseAnim()
         {
             if (activeDict != null)
             {
-                if (Exists(clone)) Function.Call(N_StopAnimTask, clone, activeDict, Anims[animIdx][1], 2.0f);
+                if (Exists(clone)) foreach (string c in Clips(Anims[animIdx])) Function.Call(N_StopAnimTask, clone, activeDict, c, 2.0f);
                 Function.Call(N_RemoveAnimDict, activeDict);
                 activeDict = null;
             }
@@ -204,19 +229,28 @@ namespace AnimationMod
                 {
                     if (Game.GameTime - lieSince > LoadTimeoutMs)
                     {
-                        // không nạp được -> thử cái kế tiếp (cuối danh sách là anim có sẵn của game)
-                        string failed = a[2];
-                        int next = (animIdx + 1) % Anims.Length;
-                        animIdx = next;
-                        lieSince = Game.GameTime;
-                        ApplyAttach(Game.Player.Character.CurrentVehicle);
-                        Notice("Khong nap duoc " + failed + " -> " + Anims[animIdx][2]);
+                        // dict không nạp được: DLC chưa được game mount -> về anim có sẵn
+                        if (animIdx != Anims.Length - 1) FallbackToGame("DLC khong nap duoc (" + a[2] + ")");
                     }
                     return;
                 }
+                tries = 0; nextPlayTry = 0;
+                Notice("Nap OK: " + a[2]);
             }
-            if (!Function.Call<bool>(N_IsEntityPlayingAnim, clone, activeDict, a[1], 3))
-                Function.Call(N_TaskPlayAnim, clone, activeDict, a[1], 8.0f, -8.0f, -1, 1, 0.0f, false, false, false);
+
+            string[] cl = Clips(a);
+            for (int i = 0; i < cl.Length; i++)
+                if (Function.Call<bool>(N_IsEntityPlayingAnim, clone, activeDict, cl[i], 3)) { tries = 0; return; }
+
+            if (Game.GameTime < nextPlayTry) return;
+            if (tries >= cl.Length * 2)
+            {
+                if (animIdx != Anims.Length - 1) FallbackToGame("Dict OK nhung clip khong chay (" + a[2] + ")");
+                return;
+            }
+            Function.Call(N_TaskPlayAnim, clone, activeDict, cl[tries % cl.Length], 8.0f, -8.0f, -1, 1, 0.0f, false, false, false);
+            tries++;
+            nextPlayTry = Game.GameTime + 700;
         }
 
         void StopLie()
