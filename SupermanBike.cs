@@ -34,6 +34,9 @@ namespace AnimationMod
             new[] { "export@nib@super@basicflight_idle_arms_superpose2",    "nib@super@basicflight_idle_arms_superpose2",    "idle arms 2" },
             new[] { "export@nib@super@basicflight_fast_botharmsback_down",  "nib@super@basicflight_fast_botharmsback_down",  "arms back down" },
             new[] { "export@nib@super@basicflight_fast_handsonback",        "nib@super@basicflight_fast_handsonback",        "hands on back" },
+            new[] { "export@nib@super@basicflight_fast_armspointingahead",  "nib@super@basicflight_fast_armspointingahead",  "arms pointing ahead 1" },
+            new[] { "export@nib@super@basicflight_fast_armspointingahead2", "nib@super@basicflight_fast_armspointingahead2", "arms pointing ahead 2" },
+            new[] { "export@nib@super@basicflight_hyper_up_botharmsahead",  "nib@super@basicflight_hyper_up_botharmsahead",  "hyper both arms ahead" },
             new[] { "amb@world_human_sunbathe@male@front@base",             "base",                                          "game: sunbathe" },
         };
 
