@@ -42,6 +42,8 @@ namespace AnimationMod
         const Hash N_SetEntityVisible = (Hash)0xEA1C610A04DB6BBB;
         const Hash N_AttachEntityToEntity = (Hash)0x6B9BBD38AB0796DF;
         const Hash N_SetEntityCollision = (Hash)0x1A9205C1B9EE827F;
+        const Hash N_SetEntityHasGravity = (Hash)0x4A4722448F18EEF5;
+        const Hash N_SetEntityVelocity = (Hash)0x1C99BB7B6E96D16F;
         const Hash N_SetEntityInvincible = (Hash)0x3882114BDE571AD4;
         const Hash N_BlockNonTempEvents = (Hash)0x9F8AA94D6D97DBF4;
         const Hash N_SetPedCanRagdoll = (Hash)0xB128377056A54E2A;
@@ -117,6 +119,7 @@ namespace AnimationMod
             Function.Call(N_BlockNonTempEvents, h, true);
             Function.Call(N_SetPedCanRagdoll, h, false);
             Function.Call(N_SetEntityCollision, h, false, false);
+            Function.Call(N_SetEntityHasGravity, h, false);
             Function.Call(N_SetEntityVisible, ped, false, false);
             lieOn = true; activeDict = null; lieSince = Game.GameTime;
             ApplyAttach(ped.CurrentVehicle);
@@ -128,7 +131,7 @@ namespace AnimationMod
             if (!Exists(clone) || v == null || !v.Exists()) return;
             // Fixed low, nearly horizontal placement; no manual offsets.
             // Lower clone close to tank and move slightly forward toward handlebars.
-            Function.Call(N_AttachEntityToEntity, clone, v.Handle, 0, 0.0f, 0.16f, 0.58f, 0.0f, 0.0f, 0.0f, false, false, false, true, 2, true);
+            Function.Call(N_AttachEntityToEntity, clone, v.Handle, 0, 0.0f, 0.08f, 0.63f, 0.0f, 0.0f, 0.0f, false, false, false, true, 2, true);
         }
 
         // Tên clip trong .ycd không đọc được từ ngoài, nên thử vài cách đặt tên.
@@ -161,6 +164,9 @@ namespace AnimationMod
         {
             if (!Exists(clone)) { StopLie(); return; }
             Function.Call(N_SetEntityVisible, ped, false, false);
+            // Keep the attached clone from accumulating gravity/velocity jitter.
+            Function.Call(N_SetEntityHasGravity, clone, false);
+            Function.Call(N_SetEntityVelocity, clone, 0.0f, 0.0f, 0.0f);
 
             string[] a = Anim;
             if (activeDict == null)
