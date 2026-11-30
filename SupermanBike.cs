@@ -18,7 +18,7 @@ namespace AnimationMod
     // CHƯA TEST.
     public class SupermanBike : Script
     {
-        const Keys KeyToggle = Keys.N, KeySpeed = Keys.B, KeyMenu = Keys.F7;
+        const Keys KeyToggle = Keys.N, KeySpeed = Keys.B, KeyMenu = Keys.F12;
         const int C_UP = 172, C_DOWN = 173, C_LEFT = 174, C_RIGHT = 175, C_ACCEPT = 176, C_BACK = 177;
 
 
@@ -134,9 +134,6 @@ namespace AnimationMod
             }
             else
             {
-                bool menuKey = Game.IsKeyPressed(KeyMenu);
-                if (menuKey && !menuWas) menuOpen = !menuOpen;
-                menuWas = menuKey;
                 if (menuOpen) HandleTuneMenu();
             }
 
