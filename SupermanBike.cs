@@ -16,7 +16,9 @@ namespace AnimationMod
     // CHƯA TEST.
     public class SupermanBike : Script
     {
-        const Keys KeyToggle = Keys.N, KeySpeed = Keys.B;
+        const Keys KeyToggle = Keys.N, KeySpeed = Keys.B, KeyMenu = Keys.F7;
+        const int C_UP = 172, C_DOWN = 173, C_LEFT = 174, C_RIGHT = 175, C_ACCEPT = 176, C_BACK = 177;
+
 
         // { dict, clip, nhãn }.  Dict của gói Superman = tên file .ycd bỏ đuôi; clip = bỏ "export@".
         // Single fixed pose: arms pointing ahead.
@@ -48,6 +50,8 @@ namespace AnimationMod
         const Hash N_BlockNonTempEvents = (Hash)0x9F8AA94D6D97DBF4;
         const Hash N_SetPedCanRagdoll = (Hash)0xB128377056A54E2A;
         const Hash N_IsControlPressed = (Hash)0xF3A21BCD95725A4A;
+        const Hash N_IsControlJustPressed = (Hash)0x580417101DDB492F;
+
         const Hash N_SetVehicleForwardSpeed = (Hash)0xAB54A438726D25D5;
         const Hash N_SetVehicleReduceGrip = (Hash)0x222FF6A823D122E2;
         const Hash N_SetPedCanBeKnockedOff = (Hash)0x7A6535691B477C48;
@@ -59,7 +63,10 @@ namespace AnimationMod
         const Hash N_SetTextColour = (Hash)0xBE6B23FFA53FB442;
         const Hash N_SetTextCentre = (Hash)0xC02F4DBFB51D988B;
 
-        bool lieOn, speedOn = true, grip, toggleWas, speedWas;
+        bool lieOn, speedOn = true, grip, toggleWas, speedWas, menuWas, menuOpen;
+        int menuRow;
+        float offsetX = 0.00f, offsetY = 0.00f, offsetZ = 0.65f;
+
         int clone, lieSince, noticeUntil, tries, nextPlayTry;
         string activeDict;     // dict đã nạp được (null = chưa)
         string notice = "";
@@ -91,6 +98,11 @@ namespace AnimationMod
             toggleWas = t;
 
 
+            bool menuKey = Game.IsKeyPressed(KeyMenu);
+            if (menuKey && !menuWas) menuOpen = !menuOpen;
+            menuWas = menuKey;
+            if (menuOpen) HandleTuneMenu();
+
             bool sp = Game.IsKeyPressed(KeySpeed);
             if (sp && !speedWas) { speedOn = !speedOn; Notice(speedOn ? "Speed ON" : "Speed OFF"); }
             speedWas = sp;
@@ -105,6 +117,7 @@ namespace AnimationMod
                 }
             }
 
+            if (menuOpen) DrawTuneMenu();
             if (Game.GameTime < noticeUntil) Text(notice, 0.5f, 0.12f, 0.5f, true, true);
         }
 
@@ -131,10 +144,49 @@ namespace AnimationMod
             if (!Exists(clone) || v == null || !v.Exists()) return;
             // Fixed low, nearly horizontal placement; no manual offsets.
             // Lower clone close to tank and move slightly forward toward handlebars.
-            Function.Call(N_AttachEntityToEntity, clone, v.Handle, 0, 0.0f, 0.00f, 0.65f, 0.0f, 0.0f, 0.0f, false, false, false, true, 2, true);
+            Function.Call(N_AttachEntityToEntity, clone, v.Handle, 0, offsetX, offsetY, offsetZ, 0.0f, 0.0f, 0.0f, false, false, false, true, 2, true);
         }
 
-        // Tên clip trong .ycd không đọc được từ ngoài, nên thử vài cách đặt tên.
+        // F7 opens the live offset tuner. D-pad: choose axis / adjust; A saves; B closes.
+        void HandleTuneMenu()
+        {
+            if (Function.Call<bool>(N_IsControlJustPressed, 0, C_BACK)) { menuOpen = false; return; }
+            if (Function.Call<bool>(N_IsControlJustPressed, 0, C_UP)) menuRow = (menuRow + 2) % 3;
+            if (Function.Call<bool>(N_IsControlJustPressed, 0, C_DOWN)) menuRow = (menuRow + 1) % 3;
+            float step = Held(C_ACCEPT) ? 0.05f : 0.01f;
+            bool changed = false;
+            if (Function.Call<bool>(N_IsControlJustPressed, 0, C_LEFT)) { AdjustOffset(-step); changed = true; }
+            if (Function.Call<bool>(N_IsControlJustPressed, 0, C_RIGHT)) { AdjustOffset(step); changed = true; }
+            if (changed && lieOn)
+            {
+                Vehicle v = Game.Player.Character.CurrentVehicle;
+                ApplyAttach(v);
+            }
+        }
+
+        void AdjustOffset(float delta)
+        {
+            if (menuRow == 0) offsetX = ClampOffset(offsetX + delta);
+            else if (menuRow == 1) offsetY = ClampOffset(offsetY + delta);
+            else offsetZ = ClampOffset(offsetZ + delta);
+        }
+
+        float ClampOffset(float value) { return Math.Max(-1.5f, Math.Min(1.5f, value)); }
+
+        void DrawTuneMenu()
+        {
+            Text("SUPERMAN BIKE - POSITION TUNER", 0.5f, 0.25f, 0.42f, true, true);
+            string[] labels = { "X (trai/phai)", "Y (truoc/sau)", "Z (cao/thap)" };
+            float[] values = { offsetX, offsetY, offsetZ };
+            for (int i = 0; i < 3; i++)
+            {
+                string line = (menuRow == i ? "> " : "  ") + labels[i] + ": " + values[i].ToString("0.00", CultureInfo.InvariantCulture);
+                Text(line, 0.5f, 0.30f + i * 0.035f, 0.34f, true, menuRow == i);
+            }
+            Text("DPAD: chon/chinh | A: buoc lon | B: dong | F7: dong", 0.5f, 0.42f, 0.28f, true, false);
+        }
+
+
         static string[] Clips(string[] a)
         {
             if (!a[0].StartsWith("export@", StringComparison.OrdinalIgnoreCase)) return new[] { a[1] };
